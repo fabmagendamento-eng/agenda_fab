@@ -8,45 +8,70 @@ export default function Agendar() {
   const params = useParams()
   const id = params.id as string
 
-  // Estados existentes
   const [space, setSpace] = useState<any>(null)
   const [periods, setPeriods] = useState<any[]>([])
   const [selectedDate, setSelectedDate] = useState("")
   const [bookedPeriods, setBookedPeriods] = useState<string[]>([])
   const [selectedPeriods, setSelectedPeriods] = useState<string[]>([])
 
-  // Estados do formulário
   const [turma, setTurma] = useState("")
   const [disciplina, setDisciplina] = useState("")
   const [email, setEmail] = useState("")
   const [observation, setObservation] = useState("")
 
+  const [loadingSpace, setLoadingSpace] = useState(true)
+  const [loadingPeriods, setLoadingPeriods] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
   // — Buscar espaço
   useEffect(() => {
     async function fetchSpace() {
-      const { data } = await supabase
-        .from("spaces")
-        .select("*")
-        .eq("id", id)
-        .single()
+      try {
+        setLoadingSpace(true)
+        const { data, error } = await supabase
+          .from("spaces")
+          .select("*")
+          .eq("id", id)
+          .single()
 
-      setSpace(data)
+        if (error) {
+          console.error("Erro ao buscar espaço:", error)
+          setError("Não foi possível carregar o espaço.")
+          return
+        }
+
+        console.log("Espaço carregado:", data)
+        setSpace(data)
+      } finally {
+        setLoadingSpace(false)
+      }
     }
 
-    fetchSpace()
+    if (id) fetchSpace()
   }, [id])
 
   // — Buscar períodos
   useEffect(() => {
     async function fetchPeriods() {
-      if (!space) return
+      if (!space?.name) return
+      try {
+        setLoadingPeriods(true)
+        const { data, error } = await supabase
+          .from("periods")
+          .select("*")
+          .eq("space_name", space.name)
 
-      const { data } = await supabase
-        .from("periods")
-        .select("*")
-        .eq("space_name", space.name)
+        if (error) {
+          console.error("Erro ao buscar períodos:", error)
+          setError("Não foi possível carregar os períodos.")
+          return
+        }
 
-      setPeriods(data || [])
+        console.log("Períodos carregados:", data)
+        setPeriods(data || [])
+      } finally {
+        setLoadingPeriods(false)
+      }
     }
 
     fetchPeriods()
@@ -58,20 +83,28 @@ export default function Agendar() {
   }, [selectedDate, space])
 
   async function fetchBookings() {
-    if (!selectedDate || !space) return
+    if (!selectedDate || !space?.name) return
 
-    const { data } = await supabase
-      .from("bookings")
-      .select("period_id")
-      .eq("space_name", space.name)
-      .eq("booking_date", selectedDate)
+    try {
+      const { data, error } = await supabase
+        .from("bookings")
+        .select("period_id")
+        .eq("space_name", space.name)
+        .eq("booking_date", selectedDate)
 
-    const bookedIds = data?.map((b) => b.period_id) || []
-    setBookedPeriods(bookedIds)
-    setSelectedPeriods([])
+      if (error) {
+        console.error("Erro ao buscar reservas:", error)
+        return
+      }
+
+      const bookedIds = data?.map((b) => b.period_id) || []
+      setBookedPeriods(bookedIds)
+      setSelectedPeriods([])
+    } catch (err) {
+      console.error("Erro inesperado ao buscar reservas:", err)
+    }
   }
 
-  // — Toggle seleção de períodos
   function handleSelect(periodId: string) {
     if (bookedPeriods.includes(periodId)) return
 
@@ -82,47 +115,47 @@ export default function Agendar() {
     )
   }
 
-  // — Confirmar agendamento
-async function handleConfirmBooking() {
-  // 1️⃣ Validação do formulário
-  if (!turma || !disciplina || !email) {
-    alert("Preencha Turma, Disciplina e Email")
-    return
+  async function handleConfirmBooking() {
+    if (!turma || !disciplina || !email) {
+      alert("Preencha Turma, Disciplina e Email")
+      return
+    }
+
+    if (selectedPeriods.length === 0) {
+      alert("Selecione pelo menos um período")
+      return
+    }
+
+    const records = selectedPeriods.map((periodId) => ({
+      space_name: space.name,
+      booking_date: selectedDate,
+      period_id: periodId,
+      turma,
+      disciplina,
+      email,
+      observation,
+      created_at: new Date(),
+    }))
+
+    const { error } = await supabase.from("bookings").insert(records)
+
+    if (error) {
+      alert("Erro ao salvar: " + error.message)
+    } else {
+      alert("Agendamento confirmado!")
+      setSelectedPeriods([])
+      setTurma("")
+      setDisciplina("")
+      setEmail("")
+      setObservation("")
+      fetchBookings()
+    }
   }
 
-  if (selectedPeriods.length === 0) {
-    alert("Selecione pelo menos um período")
-    return
-  }
-
-  // 2️⃣ Criar os registros a serem enviados para o Supabase
-  const records = selectedPeriods.map((periodId) => ({
-    space_name: space.name,
-    booking_date: selectedDate,
-    period_id: periodId,
-    turma,
-    disciplina,
-    email,
-    observation,
-    created_at: new Date(),
-  }))
-
-  // 3️⃣ Inserir no Supabase
-  const { error } = await supabase.from("bookings").insert(records)
-
-  // 4️⃣ Tratar resposta
-  if (error) {
-    alert("Erro ao salvar: " + error.message)
-  } else {
-    alert("Agendamento confirmado!")
-    setSelectedPeriods([])
-    setTurma("")
-    setDisciplina("")
-    setEmail("")
-    setObservation("")
-    fetchBookings() // Atualiza os períodos reservados
-  }
-}
+  // — Render
+  if (loadingSpace) return <p className="text-center mt-10">Carregando espaço...</p>
+  if (error) return <p className="text-center mt-10 text-red-500">{error}</p>
+  if (!space) return <p className="text-center mt-10">Espaço não encontrado</p>
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -147,37 +180,42 @@ async function handleConfirmBooking() {
         {/* Períodos */}
         {selectedDate && (
           <div className="flex flex-col gap-3">
-            {periods.map((period) => {
-              const isBooked = bookedPeriods.includes(period.id)
-              const isSelected = selectedPeriods.includes(period.id)
+            {loadingPeriods && <p>Carregando períodos...</p>}
+            {!loadingPeriods && periods.length === 0 && (
+              <p className="text-gray-500">Nenhum período disponível para este espaço.</p>
+            )}
+            {!loadingPeriods &&
+              periods.map((period) => {
+                const isBooked = bookedPeriods.includes(period.id)
+                const isSelected = selectedPeriods.includes(period.id)
 
-              return (
-                <div
-                  key={period.id}
-                  onClick={() => handleSelect(period.id)}
-                  className={`border rounded-lg p-4 text-center shadow-sm transition
-                    ${
-                      isBooked
-                        ? "bg-gray-200 text-gray-400 cursor-not-allowed"
-                        : isSelected
-                        ? "bg-blue-600 text-white"
-                        : "bg-white hover:bg-blue-50 cursor-pointer"
-                    }`}
-                >
-                  <p className={`font-extrabold text-lg ${isSelected ? 'text-white' : 'text-gray-800'}`}>
-                    {period.label}</p>
-                  <p className={`text-sm ${isSelected ? 'text-white' : 'text-gray-800'}`}>
-                    {period.start_time} - {period.end_time}
-                  </p>
-
-                  {isBooked && (
-                    <p className="text-xs mt-2 text-red-500 font-semibold">
-                      Já reservado
+                return (
+                  <div
+                    key={period.id}
+                    onClick={() => handleSelect(period.id)}
+                    className={`border rounded-lg p-4 text-center shadow-sm transition
+                      ${
+                        isBooked
+                          ? "bg-gray-200 text-gray-400 cursor-not-allowed"
+                          : isSelected
+                          ? "bg-blue-600 text-white"
+                          : "bg-white hover:bg-blue-50 cursor-pointer"
+                      }`}
+                  >
+                    <p className={`font-extrabold text-lg ${isSelected ? 'text-white' : 'text-gray-800'}`}>
+                      {period.label}</p>
+                    <p className={`text-sm ${isSelected ? 'text-white' : 'text-gray-800'}`}>
+                      {period.start_time} - {period.end_time}
                     </p>
-                  )}
-                </div>
-              )
-            })}
+
+                    {isBooked && (
+                      <p className="text-xs mt-2 text-red-500 font-semibold">
+                        Já reservado
+                      </p>
+                    )}
+                  </div>
+                )
+              })}
           </div>
         )}
 
