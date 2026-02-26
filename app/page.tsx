@@ -2,18 +2,14 @@ import { supabase } from "../lib/supabase"
 import Link from "next/link"
 
 export default async function Home() {
-  const { data: spaces, error } = await supabase
-    .from("spaces")
-    .select("*")
+  // Fetch usando o supabase server-side (no build ou SSR)
+  const { data: spaces, error } = await supabase.from("spaces").select("*")
 
-  if (error) {
-    console.error(error)
-  }
+  if (error) console.error("Erro ao buscar espaços:", error.message)
 
   return (
     <main className="min-h-screen flex flex-col items-center justify-center bg-gray-50 p-6">
       <div className="bg-white shadow-lg rounded-2xl p-10 w-full max-w-xl">
-        
         <h1 className="text-4xl font-bold text-black text-center mb-8">
           Sistema de Agendamento
         </h1>
@@ -34,7 +30,6 @@ export default async function Home() {
           ))}
         </div>
 
-        {/* Botão para ir para a página da agenda completa */}
         <div className="flex flex-col gap-4 mt-6">
           <Link
             href="/agenda"
@@ -43,7 +38,6 @@ export default async function Home() {
             Agenda Completa
           </Link>
         </div>
-
       </div>
     </main>
   )
